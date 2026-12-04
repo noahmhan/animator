@@ -41,6 +41,10 @@ export function setReferenceSource(snapshot) {
   snapshotReference = snapshot;
 }
 
+export function openDuel() {
+  if (!dialog.open) dialog.showModal();
+}
+
 function paint(canvas, drawing, reference) {
   const context = canvas.getContext("2d");
   const pixels = context.createImageData(SIZE, SIZE);
@@ -425,7 +429,6 @@ function revise(type) {
   updateTools();
 }
 
-byId("open-duel").addEventListener("click", () => dialog.showModal());
 byId("close-duel").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => exitRoom());
 byId("duel-leave").addEventListener("click", () => exitRoom());
@@ -476,5 +479,4 @@ overlay.addEventListener("change", reviewDrawings);
 const invite = new URLSearchParams(location.search).get("duel");
 if (invite && /^[a-z\d]{5}$/i.test(invite)) {
   byId("duel-code-input").value = invite.toUpperCase();
-  dialog.showModal();
 }

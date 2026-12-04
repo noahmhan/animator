@@ -106,10 +106,31 @@
     </main>
   </dialog>
   <script type="module">
-    import { main, duel_reference } from "./app.mjs";
-    import { setReferenceSource } from "./duel/client.mjs";
-    setReferenceSource(duel_reference);
+    import { main } from "./app.mjs";
     main();
+  </script>
+  <script type="module">
+    const launcher = document.getElementById("open-duel");
+    if (launcher) {
+      async function launchDuel() {
+        try {
+          const [duel, animator] = await Promise.all([
+            import("./duel/client.mjs"),
+            import("./app.mjs"),
+          ]);
+          duel.setReferenceSource(animator.duel_reference);
+          launcher.textContent = "Drawing Duel";
+          duel.openDuel();
+        } catch (error) {
+          launcher.textContent = "Retry Drawing Duel";
+          console.error("Drawing Duel couldn't load:", error);
+        }
+      }
+      launcher.addEventListener("click", launchDuel);
+      if (/^[a-z\d]{5}$/i.test(new URLSearchParams(location.search).get("duel") ?? "")) {
+        launchDuel();
+      }
+    }
   </script>
 </body>
 </html>
