@@ -10,6 +10,8 @@ const entry = byId("duel-entry");
 const roomControls = byId("duel-room");
 const readyRow = byId("duel-ready-row");
 const ready = byId("duel-ready");
+const study = byId("duel-study");
+const studyBoard = byId("duel-study-canvas");
 const play = byId("duel-play");
 const results = byId("duel-results");
 const overlay = byId("duel-overlay");
@@ -71,7 +73,7 @@ function paintDrawing() {
 }
 
 function schedulePreview() {
-  if (previewTimer !== undefined) return;
+  if (room.rules.mode !== "reference" || previewTimer !== undefined) return;
   previewTimer = setTimeout(() => {
     previewTimer = undefined;
     if (active && canEdit()) sendEdit("preview", { ink: packInk(previewInk()) });
@@ -79,10 +81,15 @@ function schedulePreview() {
 }
 
 function updateScreen() {
+  const memory = room?.rules.mode === "memory";
   entry.hidden = phase !== "entry";
-  roomControls.hidden = !room || phase === "playing";
+  roomControls.hidden = !room || phase === "study" || phase === "playing";
+  study.hidden = phase !== "study" || performance.now() >= deadline;
   play.hidden = phase !== "playing";
-  timer.hidden = phase !== "playing";
+  play.classList.toggle("duel-memory", memory);
+  byId("duel-reference-panel").hidden = memory;
+  byId("duel-opponent-panel").hidden = memory;
+  timer.hidden = phase !== "playing" && phase !== "study";
   results.hidden = phase !== "results";
   if (phase !== "lobby" && phase !== "results") readyRow.hidden = true;
 }
@@ -96,21 +103,34 @@ function updateTools() {
   const enabled = canEdit();
   brushSize.disabled = !enabled;
   lock.disabled = !enabled;
+  undo.hidden = !room.rules.allowUndo;
   undo.disabled = !enabled || undoHistory.length === 0;
-  clear.disabled = undo.disabled;
+  clear.disabled = !enabled || !ink.some(Boolean);
   board.setAttribute("aria-disabled", String(!enabled));
 }
 
 function updateClock() {
   const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
   timer.value = `${seconds}s`;
-  timer.classList.toggle("duel-urgent", seconds <= 10);
+  timer.classList.toggle("duel-urgent", phase !== "study" && seconds <= 10);
   if (seconds === 0) {
     clearInterval(clock);
+    if (phase === "study") {
+      study.hidden = true;
+      status.textContent = "Get ready to draw.";
+      return;
+    }
     cancelStroke();
     updateTools();
     status.textContent = "Time’s up. Scoring both drawings…";
   }
+}
+
+function startClock(remainingMs) {
+  deadline = performance.now() + remainingMs;
+  clearInterval(clock);
+  clock = setInterval(updateClock, 100);
+  updateClock();
 }
 
 function send(message) {
@@ -144,8 +164,9 @@ function exitRoom(message = "") {
 }
 
 function connect(message) {
+  const request = { ...message, memoryRounds: true };
   setJoining(true);
-  if (send(message)) return;
+  if (send(request)) return;
   status.textContent = "Connecting…";
   const configured = document.querySelector('meta[name="duel-server-url"]').content.trim();
   if (!configured && location.hostname.endsWith(".github.io")) {
@@ -163,7 +184,7 @@ function connect(message) {
   }
   socket = connection;
   connection.addEventListener("open", () => {
-    if (socket === connection) send(message);
+    if (socket === connection) send(request);
   });
   connection.addEventListener("message", event => {
     if (socket === connection) receive(JSON.parse(event.data));
@@ -182,13 +203,17 @@ function receive(message) {
       setJoining(false);
       break;
     case "joined":
-      if (!message.freehand) {
-        exitRoom("The Drawing Duel server needs the freehand update. Try again after it’s deployed.");
+      if (!message.rules) {
+        exitRoom("The Drawing Duel server needs the room rules update. Try again after it’s deployed.");
         break;
       }
-      room = { code: message.code, id: message.id };
+      room = { code: message.code, id: message.id, rules: message.rules };
       phase = "lobby";
       byId("duel-code").textContent = room.code;
+      const { mode, seconds, allowUndo } = room.rules;
+      byId("duel-room-rules").textContent = mode === "memory"
+        ? `Memory · ${seconds}s drawing`
+        : `Animator reference · ${seconds}s · Undo ${allowUndo ? "on" : "off"}`;
       byId("duel-copy").textContent = "Copy invite link";
       updateScreen();
       setJoining(false);
@@ -196,11 +221,14 @@ function receive(message) {
     case "status":
       receiveStatus(message);
       break;
+    case "study":
+      startStudy(message);
+      break;
     case "round":
       startRound(message);
       break;
     case "opponent-drawing":
-      if (phase === "playing" && message.round === round.id) {
+      if (phase === "playing" && room.rules.mode === "reference" && message.round === round.id) {
         const mask = unpackInk(message.ink);
         if (mask) paint(opponentBoard, mask);
       }
@@ -217,6 +245,7 @@ function receiveStatus(message) {
   const opponent = message.players.find(player => player.id !== room.id);
   updateScreen();
 
+  if (phase === "study") return;
   if (phase === "playing") {
     locked = you.locked;
     byId("duel-opponent-label").textContent = opponent.locked ? "Opponent · Locked in" : "Opponent · Live";
@@ -224,7 +253,8 @@ function receiveStatus(message) {
     if (performance.now() < deadline) {
       status.textContent = locked ? "Drawing locked. Waiting for your opponent."
         : opponent.locked ? "Your opponent has locked in. Keep drawing until you’re ready."
-          : "Copy the reference before time runs out.";
+          : room.rules.mode === "memory" ? "Draw the reference from memory."
+            : "Copy the reference before time runs out.";
     }
     return;
   }
@@ -240,25 +270,37 @@ function receiveStatus(message) {
   }
 }
 
-function startRound(message) {
-  phase = "playing";
-  const { name, ink: referenceInk, strokes: referenceStrokes } = message.reference;
+function rememberReference(id, { name, ink: referenceInk, strokes: referenceStrokes }) {
   const mask = referenceInk ? unpackInk(referenceInk) : rasterize(referenceStrokes);
-  round = { id: message.id, name, mask };
-  deadline = performance.now() + message.remainingMs;
+  round = { id, name, mask };
+}
+
+function startStudy(message) {
+  phase = "study";
+  rememberReference(message.id, message.reference);
+  paint(studyBoard, round.mask);
+  status.textContent = "Memorize the drawing before it disappears.";
+  startClock(message.remainingMs);
+  updateScreen();
+}
+
+function startRound(message) {
+  if (message.reference) rememberReference(message.id, message.reference);
+  if (round?.id !== message.id) return;
+  phase = "playing";
   undoHistory = [];
   ink = new Uint8Array(SIZE * SIZE);
   cancelStroke();
   locked = false;
-  byId("duel-reference-label").textContent = `Reference · ${round.name}`;
-  paint(byId("duel-reference"), round.mask);
-  paint(opponentBoard, new Uint8Array(SIZE * SIZE));
+  if (room.rules.mode === "reference") {
+    byId("duel-reference-label").textContent = `Reference · ${round.name}`;
+    paint(byId("duel-reference"), round.mask);
+    paint(opponentBoard, ink);
+  } else paint(studyBoard, ink);
   paintDrawing();
-  clearInterval(clock);
-  clock = setInterval(updateClock, 100);
+  startClock(message.remainingMs);
   updateScreen();
   updateTools();
-  updateClock();
 }
 
 function showResults(message) {
@@ -349,8 +391,10 @@ board.addEventListener("pointerup", event => {
     moveStroke(event);
     const drawing = previewInk();
     if (sendEdit("drawing", { ink: packInk(drawing) })) {
-      undoHistory.push(ink);
-      if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+      if (room.rules.allowUndo) {
+        undoHistory.push(ink);
+        if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+      }
       ink = drawing;
     }
   }
@@ -362,14 +406,17 @@ for (const eventName of ["pointercancel", "lostpointercapture"]) {
   board.addEventListener(eventName, event => {
     if (event.pointerId !== active?.pointer) return;
     cancelStroke();
-    if (canEdit()) sendEdit("drawing", { ink: packInk(ink) });
+    if (canEdit() && room.rules.mode === "reference") sendEdit("drawing", { ink: packInk(ink) });
   });
 }
 
 function revise(type) {
   if (!canEdit()) return;
+  if (type === "undo" && !room.rules.allowUndo) return;
   const drawing = type === "undo" ? undoHistory.at(-1) : new Uint8Array(SIZE * SIZE);
-  if (!drawing || !sendEdit("drawing", { ink: packInk(drawing) })) return;
+  if (!drawing) return;
+  const sent = type === "undo" ? sendEdit("drawing", { ink: packInk(drawing) }) : sendEdit("clear");
+  if (!sent) return;
   cancelStroke();
   if (type === "undo") undoHistory.pop();
   else undoHistory = [];
@@ -390,7 +437,11 @@ byId("duel-create-from-animator").addEventListener("click", () => {
     return;
   }
   const name = document.querySelector("#app .drawing-select")?.value.slice(0, 80);
-  connect({ type: "create", reference: { name, ink } });
+  const settings = {
+    seconds: Number(byId("duel-custom-time").value),
+    allowUndo: byId("duel-custom-undo").checked,
+  };
+  connect({ type: "create", reference: { name, ink }, settings });
 });
 byId("duel-join").addEventListener("submit", event => {
   event.preventDefault();

@@ -23,11 +23,21 @@
         <output id="duel-time" aria-label="Seconds remaining" aria-live="off" hidden></output>
       </div>
       <section id="duel-entry" class="duel-lobby" aria-label="Find a room">
-        <p>Copy the same drawing as a friend. You each have 60 seconds.</p>
-        <div class="duel-actions">
-          <button id="duel-create" type="button" class="duel-primary">Create room</button>
+        <p>Study a drawing for 5 seconds, then redraw it from memory in 30 seconds.</p>
+        <button id="duel-create" type="button" class="duel-primary">Create memory room</button>
+        <fieldset class="duel-custom">
+          <legend>Animator reference room</legend>
+          <div class="duel-actions">
+            <label class="duel-select">Drawing time
+              <select id="duel-custom-time">
+                <option value="30" selected>30 seconds</option>
+                <option value="60">60 seconds</option>
+              </select>
+            </label>
+            <label><input id="duel-custom-undo" type="checkbox"> Allow undo</label>
+          </div>
           <button id="duel-create-from-animator" type="button">Use Animator drawing as reference</button>
-        </div>
+        </fieldset>
         <form id="duel-join">
           <label for="duel-code-input">Room code</label>
           <div class="duel-actions">
@@ -38,15 +48,20 @@
       </section>
       <div id="duel-room" class="duel-actions" hidden>
         <span>Room <strong id="duel-code"></strong></span>
+        <span id="duel-room-rules"></span>
         <button id="duel-copy" type="button">Copy invite link</button>
         <button id="duel-leave" type="button">Leave room</button>
       </div>
       <div id="duel-ready-row" class="duel-actions" hidden>
         <button id="duel-ready" type="button" class="duel-primary">Ready</button>
       </div>
+      <figure id="duel-study" hidden>
+        <figcaption id="duel-study-label">Study the reference</figcaption>
+        <canvas id="duel-study-canvas" width="128" height="128" role="img" aria-labelledby="duel-study-label"></canvas>
+      </figure>
       <section id="duel-play" aria-label="Drawing boards" hidden>
         <div class="duel-boards">
-          <figure>
+          <figure id="duel-reference-panel">
             <figcaption id="duel-reference-label">Reference</figcaption>
             <canvas id="duel-reference" width="128" height="128" role="img" aria-labelledby="duel-reference-label"></canvas>
           </figure>
@@ -54,13 +69,13 @@
             <figcaption id="duel-drawing-label">Your drawing</figcaption>
             <canvas id="duel-drawing" width="128" height="128" aria-labelledby="duel-drawing-label"></canvas>
           </figure>
-          <figure class="duel-opponent">
+          <figure id="duel-opponent-panel" class="duel-opponent">
             <figcaption id="duel-opponent-label">Opponent · Live</figcaption>
             <canvas id="duel-opponent" width="128" height="128" role="img" aria-labelledby="duel-opponent-label"></canvas>
           </figure>
         </div>
         <div class="duel-toolbar">
-          <label class="duel-brush">Brush size
+          <label class="duel-select">Brush size
             <select id="duel-brush-size">
               <option value="1">Fine</option>
               <option value="3" selected>Medium</option>

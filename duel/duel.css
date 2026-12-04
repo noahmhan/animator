@@ -71,8 +71,8 @@
 #duel-code { color: #e9d9a1; font-family: ui-monospace, monospace; letter-spacing: 0.12em; }
 #duel .duel-primary { background: #e9d9a1; color: #201b32; border-color: #e9d9a1; font-weight: 700; }
 #duel .duel-primary:hover:not(:disabled) { background: #fff0b8; }
-.duel-actions, .duel-brush { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-.duel-brush select {
+.duel-actions, .duel-select { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.duel-select select {
   font: inherit;
   border: 1px solid #62609b;
   border-radius: 6px;
@@ -81,8 +81,12 @@
   color: #f2ebd8;
 }
 .duel-toolbar { flex-wrap: wrap; margin-top: 0.75rem; }
+.duel-custom { display: grid; justify-items: start; gap: 0.55rem; border: 1px solid #62609b; border-radius: 6px; padding: 0.6rem; }
+.duel-custom legend { padding-inline: 0.3rem; }
 .duel-boards, .duel-results-boards, #duel-scores { display: grid; gap: clamp(0.5rem, 2vw, 0.9rem); }
 .duel-boards { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: auto; }
+#duel-study, #duel-play.duel-memory .duel-boards { width: min(100%, 22rem); margin: auto; }
+#duel-play.duel-memory .duel-boards { grid-template-columns: minmax(0, 1fr); }
 .duel-results-boards { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 #duel-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #duel figcaption { font-weight: 600; margin-bottom: 0.35rem; overflow-wrap: anywhere; }
