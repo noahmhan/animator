@@ -71,9 +71,15 @@
 #duel-code { color: #e9d9a1; font-family: ui-monospace, monospace; letter-spacing: 0.12em; }
 #duel .duel-primary { background: #e9d9a1; color: #201b32; border-color: #e9d9a1; font-weight: 700; }
 #duel .duel-primary:hover:not(:disabled) { background: #fff0b8; }
-.duel-actions, #duel-tools { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-#duel-tools { min-width: 0; border: 0; }
-#duel-tools button[aria-pressed="true"] { color: #17142c; background: #c8baff; border-color: #c8baff; }
+.duel-actions, .duel-brush { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.duel-brush select {
+  font: inherit;
+  border: 1px solid #62609b;
+  border-radius: 6px;
+  padding: 0.48rem 0.65rem;
+  background: #2a2a4a;
+  color: #f2ebd8;
+}
 .duel-toolbar { flex-wrap: wrap; margin-top: 0.75rem; }
 .duel-boards, .duel-results-boards, #duel-scores { display: grid; gap: clamp(0.5rem, 2vw, 0.9rem); }
 .duel-boards { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 44rem; margin: auto; }
@@ -86,7 +92,6 @@
 .duel-review { margin-top: 0.75rem; }
 .duel-missing { color: #abcaff; }
 .duel-extra { color: #ffb0a2; }
-.duel-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (max-width: 480px) {
   .duel-header, .duel-main { padding: 0.65rem; }

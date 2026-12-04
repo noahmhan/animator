@@ -1,4 +1,4 @@
-import { addInk, MAX_POINTS, MAX_STROKES, rasterize, shiftInk, SIZE, unpackInk } from "./ink.mjs";
+import { packInk, paintBrush, rasterize, shiftInk, SIZE, unpackInk } from "./ink.mjs";
 
 const byId = id => document.getElementById(id);
 const dialog = byId("duel");
@@ -12,10 +12,11 @@ const ready = byId("duel-ready");
 const play = byId("duel-play");
 const results = byId("duel-results");
 const overlay = byId("duel-overlay");
-const tools = byId("duel-tools");
+const brushSize = byId("duel-brush-size");
 const undo = byId("duel-undo");
 const clear = byId("duel-clear");
 const lock = byId("duel-lock");
+const MAX_UNDO = 160;
 
 let socket;
 let room;
@@ -23,9 +24,8 @@ let phase = "entry";
 let round;
 let deadline;
 let clock;
-let selectedTool = "pen";
-let strokes = [];
-let ink = rasterize([]);
+let undoHistory = [];
+let ink = new Uint8Array(SIZE * SIZE);
 let active;
 let locked = false;
 let paintQueued = false;
@@ -51,14 +51,19 @@ function paint(canvas, drawing, reference) {
   context.putImageData(pixels, 0, 0);
 }
 
+function previewInk() {
+  if (!active) return ink;
+  const combined = ink.slice();
+  for (let cell = 0; cell < combined.length; cell++) combined[cell] |= active.mask[cell];
+  return combined;
+}
+
 function paintDrawing() {
   if (paintQueued) return;
   paintQueued = true;
   requestAnimationFrame(() => {
     paintQueued = false;
-    const preview = active ? ink.slice() : ink;
-    if (active) addInk(preview, active.stroke);
-    paint(board, preview);
+    paint(board, previewInk());
   });
 }
 
@@ -78,11 +83,11 @@ function canEdit() {
 
 function updateTools() {
   const enabled = canEdit();
-  tools.disabled = !enabled;
+  brushSize.disabled = !enabled;
   lock.disabled = !enabled;
-  undo.disabled = !enabled || strokes.length === 0;
+  undo.disabled = !enabled || undoHistory.length === 0;
   clear.disabled = undo.disabled;
-  board.setAttribute("aria-disabled", String(!enabled || strokes.length >= MAX_STROKES));
+  board.setAttribute("aria-disabled", String(!enabled));
 }
 
 function updateClock() {
@@ -166,6 +171,10 @@ function receive(message) {
       setJoining(false);
       break;
     case "joined":
+      if (!message.freehand) {
+        exitRoom("The Drawing Duel server needs the freehand update. Try again after it’s deployed.");
+        break;
+      }
       room = { code: message.code, id: message.id };
       phase = "lobby";
       byId("duel-code").textContent = room.code;
@@ -219,8 +228,8 @@ function startRound(message) {
   const mask = referenceInk ? unpackInk(referenceInk) : rasterize(referenceStrokes);
   round = { id: message.id, name, mask };
   deadline = performance.now() + message.remainingMs;
-  strokes = [];
-  ink = rasterize([]);
+  undoHistory = [];
+  ink = new Uint8Array(SIZE * SIZE);
   cancelStroke();
   locked = false;
   byId("duel-reference-label").textContent = `Reference · ${round.name}`;
@@ -255,7 +264,7 @@ function showResults(message) {
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-labelledby", caption.id);
     figure.append(caption, canvas);
-    const mask = rasterize(result.strokes);
+    const mask = result.ink ? unpackInk(result.ink) : rasterize(result.strokes);
     return { figure, canvas, mask, alignedMask: shiftInk(mask, result.dx, result.dy) };
   });
   scores.replaceChildren(...resultBoards.map(result => result.figure));
@@ -279,12 +288,10 @@ function pointAt(event) {
 
 function moveStroke(event) {
   const next = pointAt(event);
-  const { tool, points } = active.stroke;
-  const [lastX, lastY] = points.at(-1);
+  const [lastX, lastY] = active.last;
   if (lastX === next[0] && lastY === next[1]) return;
-  if (tool !== "pen" || points.length === MAX_POINTS) points[points.length - 1] = next;
-  else points.push(next);
-  paintDrawing();
+  paintBrush(active.mask, active.last, next, active.size);
+  active.last = next;
 }
 
 function cancelStroke() {
@@ -296,27 +303,32 @@ function cancelStroke() {
 }
 
 board.addEventListener("pointerdown", event => {
-  if (event.button !== 0 || active || !canEdit() || strokes.length >= MAX_STROKES) return;
+  if (event.button !== 0 || active || !canEdit()) return;
+  event.preventDefault();
   const start = pointAt(event);
-  active = { pointer: event.pointerId, stroke: {
-    tool: selectedTool, points: selectedTool === "pen" ? [start] : [start, start],
-  } };
+  active = { pointer: event.pointerId, last: start, size: Number(brushSize.value),
+    mask: new Uint8Array(SIZE * SIZE) };
+  paintBrush(active.mask, start, start, active.size);
   board.setPointerCapture(event.pointerId);
   paintDrawing();
 });
 
 board.addEventListener("pointermove", event => {
-  if (event.pointerId === active?.pointer && canEdit()) moveStroke(event);
+  if (event.pointerId !== active?.pointer || !canEdit()) return;
+  for (const sample of event.getCoalescedEvents?.() ?? []) moveStroke(sample);
+  moveStroke(event);
+  paintDrawing();
 });
 
 board.addEventListener("pointerup", event => {
   if (event.pointerId !== active?.pointer) return;
   if (canEdit()) {
     moveStroke(event);
-    const { stroke } = active;
-    if (sendEdit("stroke", { stroke })) {
-      strokes.push(stroke);
-      addInk(ink, stroke);
+    const drawing = previewInk();
+    if (sendEdit("drawing", { ink: packInk(drawing) })) {
+      undoHistory.push(ink);
+      if (undoHistory.length > MAX_UNDO) undoHistory.shift();
+      ink = drawing;
     }
   }
   cancelStroke();
@@ -330,22 +342,16 @@ for (const eventName of ["pointercancel", "lostpointercapture"]) {
 }
 
 function revise(type) {
-  if (!canEdit() || !sendEdit(type)) return;
+  if (!canEdit()) return;
+  const drawing = type === "undo" ? undoHistory.at(-1) : new Uint8Array(SIZE * SIZE);
+  if (!drawing || !sendEdit("drawing", { ink: packInk(drawing) })) return;
   cancelStroke();
-  if (type === "undo") strokes.pop();
-  else strokes = [];
-  ink = rasterize(strokes);
+  if (type === "undo") undoHistory.pop();
+  else undoHistory = [];
+  ink = drawing;
   paintDrawing();
   updateTools();
 }
-
-tools.addEventListener("click", event => {
-  if (!event.target.dataset.tool) return;
-  selectedTool = event.target.dataset.tool;
-  for (const button of tools.querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.tool === selectedTool));
-  }
-});
 
 byId("open-duel").addEventListener("click", () => dialog.showModal());
 byId("close-duel").addEventListener("click", () => dialog.close());

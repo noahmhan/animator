@@ -13,28 +13,43 @@ export function validStroke(stroke) {
     point.every(value => Number.isInteger(value) && value >= 0 && value < SIZE));
 }
 
-const brush = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]];
+const brushes = new Map();
+for (const size of [1, 3, 5, 9]) {
+  const radius = (size - 1) / 2;
+  const offsets = [];
+  for (let y = -radius; y <= radius; y++) {
+    for (let x = -radius; x <= radius; x++) {
+      if (x * x + y * y <= radius * radius) offsets.push([x, y]);
+    }
+  }
+  brushes.set(size, offsets);
+}
+const brush = brushes.get(3);
 
-function stamp(mask, x, y) {
+function stamp(mask, x, y, offsets = brush) {
   x = Math.round(x);
   y = Math.round(y);
-  for (const [dx, dy] of brush) {
+  for (const [dx, dy] of offsets) {
     const col = x + dx;
     const row = y + dy;
     if (col >= 0 && col < SIZE && row >= 0 && row < SIZE) mask[row * SIZE + col] = 1;
   }
 }
 
-function segment(mask, [x, y], [endX, endY]) {
+function segment(mask, [x, y], [endX, endY], offsets = brush) {
   const dx = endX - x;
   const dy = endY - y;
   const steps = Math.max(1, Math.abs(dx), Math.abs(dy));
   for (let step = 0; step <= steps; step++) {
-    stamp(mask, x + dx * step / steps, y + dy * step / steps);
+    stamp(mask, x + dx * step / steps, y + dy * step / steps, offsets);
   }
 }
 
-export function addInk(mask, { tool, points }) {
+export function paintBrush(mask, previous, next, size) {
+  segment(mask, previous, next, brushes.get(size) ?? brush);
+}
+
+function addInk(mask, { tool, points }) {
   const [[x, y], end = points[0]] = points;
   const [endX, endY] = end;
   switch (tool) {
@@ -63,6 +78,14 @@ export function rasterize(strokes) {
   const mask = new Uint8Array(SIZE * SIZE);
   for (const stroke of strokes) addInk(mask, stroke);
   return mask;
+}
+
+export function packInk(mask) {
+  const packed = new Uint8Array(SIZE * SIZE / 8);
+  for (let cell = 0; cell < mask.length; cell++) {
+    if (mask[cell]) packed[cell >> 3] |= 1 << (cell & 7);
+  }
+  return btoa(String.fromCharCode(...packed));
 }
 
 export function unpackInk(encoded) {

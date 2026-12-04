@@ -56,13 +56,14 @@
           </figure>
         </div>
         <div class="duel-toolbar">
-          <fieldset id="duel-tools">
-            <legend class="duel-sr-only">Drawing tool</legend>
-            <button type="button" data-tool="pen" aria-pressed="true">Pen</button>
-            <button type="button" data-tool="line" aria-pressed="false">Line</button>
-            <button type="button" data-tool="rectangle" aria-pressed="false">Rectangle</button>
-            <button type="button" data-tool="ellipse" aria-pressed="false">Ellipse</button>
-          </fieldset>
+          <label class="duel-brush">Brush size
+            <select id="duel-brush-size">
+              <option value="1">Fine</option>
+              <option value="3" selected>Medium</option>
+              <option value="5">Thick</option>
+              <option value="9">Wide</option>
+            </select>
+          </label>
           <div class="duel-actions">
             <button id="duel-undo" type="button">Undo</button>
             <button id="duel-clear" type="button">Clear</button>
