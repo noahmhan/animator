@@ -5,6 +5,7 @@ const dialog = byId("duel");
 const status = byId("duel-status");
 const timer = byId("duel-time");
 const board = byId("duel-drawing");
+const opponentBoard = byId("duel-opponent");
 const entry = byId("duel-entry");
 const roomControls = byId("duel-room");
 const readyRow = byId("duel-ready-row");
@@ -17,6 +18,7 @@ const undo = byId("duel-undo");
 const clear = byId("duel-clear");
 const lock = byId("duel-lock");
 const MAX_UNDO = 160;
+const PREVIEW_INTERVAL_MS = 100;
 
 let socket;
 let room;
@@ -27,6 +29,7 @@ let clock;
 let undoHistory = [];
 let ink = new Uint8Array(SIZE * SIZE);
 let active;
+let previewTimer;
 let locked = false;
 let paintQueued = false;
 let resultBoards = [];
@@ -65,6 +68,14 @@ function paintDrawing() {
     paintQueued = false;
     paint(board, previewInk());
   });
+}
+
+function schedulePreview() {
+  if (previewTimer !== undefined) return;
+  previewTimer = setTimeout(() => {
+    previewTimer = undefined;
+    if (active && canEdit()) sendEdit("preview", { ink: packInk(previewInk()) });
+  }, PREVIEW_INTERVAL_MS);
 }
 
 function updateScreen() {
@@ -188,6 +199,12 @@ function receive(message) {
     case "round":
       startRound(message);
       break;
+    case "opponent-drawing":
+      if (phase === "playing" && message.round === round.id) {
+        const mask = unpackInk(message.ink);
+        if (mask) paint(opponentBoard, mask);
+      }
+      break;
     case "results":
       showResults(message);
       break;
@@ -202,6 +219,7 @@ function receiveStatus(message) {
 
   if (phase === "playing") {
     locked = you.locked;
+    byId("duel-opponent-label").textContent = opponent.locked ? "Opponent · Locked in" : "Opponent · Live";
     updateTools();
     if (performance.now() < deadline) {
       status.textContent = locked ? "Drawing locked. Waiting for your opponent."
@@ -234,6 +252,7 @@ function startRound(message) {
   locked = false;
   byId("duel-reference-label").textContent = `Reference · ${round.name}`;
   paint(byId("duel-reference"), round.mask);
+  paint(opponentBoard, new Uint8Array(SIZE * SIZE));
   paintDrawing();
   clearInterval(clock);
   clock = setInterval(updateClock, 100);
@@ -295,6 +314,8 @@ function moveStroke(event) {
 }
 
 function cancelStroke() {
+  clearTimeout(previewTimer);
+  previewTimer = undefined;
   if (!active) return;
   const { pointer } = active;
   active = undefined;
@@ -311,6 +332,7 @@ board.addEventListener("pointerdown", event => {
   paintBrush(active.mask, start, start, active.size);
   board.setPointerCapture(event.pointerId);
   paintDrawing();
+  schedulePreview();
 });
 
 board.addEventListener("pointermove", event => {
@@ -318,6 +340,7 @@ board.addEventListener("pointermove", event => {
   for (const sample of event.getCoalescedEvents?.() ?? []) moveStroke(sample);
   moveStroke(event);
   paintDrawing();
+  schedulePreview();
 });
 
 board.addEventListener("pointerup", event => {
@@ -337,7 +360,9 @@ board.addEventListener("pointerup", event => {
 
 for (const eventName of ["pointercancel", "lostpointercapture"]) {
   board.addEventListener(eventName, event => {
-    if (event.pointerId === active?.pointer) cancelStroke();
+    if (event.pointerId !== active?.pointer) return;
+    cancelStroke();
+    if (canEdit()) sendEdit("drawing", { ink: packInk(ink) });
   });
 }
 
